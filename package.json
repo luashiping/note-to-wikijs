@@ -1,6 +1,6 @@
 {
   "name": "note-to-wikijs",
-  "version": "1.0.0",
+  "version": "1.0.5",
   "description": "Obsidian plugin to upload notes to Wiki.js",
   "main": "main.js",
   "scripts": {
