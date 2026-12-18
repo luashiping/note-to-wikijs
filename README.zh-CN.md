@@ -165,3 +165,14 @@ YAML 前置元数据会被自动移除，但其中的标签会被提取并添加
 - 页面覆盖确认
 - 设置配置
 - 右键菜单集成
+
+## 维护者发版
+
+先将待发布的提交推送到 `main`，再任选一个入口。普通分支提交不会触发发版。
+
+- **本地** 在已同步的 `main` 上运行 `npm run release -- patch`。需要 Node.js 22.18+、npm 和仓库推送权限。脚本只使用已提交的内容。
+- **网页** 打开 [Release Obsidian Plugin](https://github.com/luashiping/note-to-wikijs/actions/workflows/release.yml)，点击 **Run workflow**，选择 `main`，在 Version 中填写版本。网页发布后，本地执行 `git pull --ff-only` 同步。
+
+两个入口都接受 `patch`、`minor`、`major` 或更高的完整版本号（如 `1.0.6`，不加 v）。脚本根据上次发版以来的提交标题生成 [更新日志](CHANGELOG.md)，同步版本文件，原子推送中文版本提交和带注释的标签。没有新提交时会停止。
+
+本地命令完成代表推送成功。请到 Actions 查看测试、构建和发布结果。工作流校验三个附件后才会将草稿发布为 Latest。网页发版在同一次运行中完成这些步骤，无需个人令牌。若任务中断，在原运行页面点击 **Re-run all jobs** 重试。已发布的版本不会被覆盖。

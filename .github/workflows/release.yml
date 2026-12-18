@@ -1,0 +1,77 @@
+name: Release Obsidian Plugin
+
+on:
+  push:
+    tags: ['[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '版本号，例如 1.0.6，或 patch / minor / major'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: obsidian-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: ${{ github.event_name == 'workflow_dispatch' }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: 网页发版，创建版本提交和标签
+        if: github.event_name == 'workflow_dispatch'
+        id: prepare
+        env:
+          REQUEST: ${{ inputs.version }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          npm run release -- "$REQUEST"
+      - name: 核对标签并提取发布说明
+        env:
+          VERSION: ${{ steps.prepare.outputs.version || github.ref_name }}
+        run: |
+          node scripts/release.mjs --verify "$VERSION"
+          test "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/$VERSION^{commit}")"
+          git fetch origin main
+          test "$(git show FETCH_HEAD:manifest.json | jq -r .version)" = "$VERSION"
+          git merge-base --is-ancestor HEAD FETCH_HEAD
+          git for-each-ref --format='%(contents)' "refs/tags/$VERSION" > "$RUNNER_TEMP/notes.md"
+          grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: 上传并校验附件，发布正式版
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          files=(main.js manifest.json styles.css)
+          if state=$(gh release view "$VERSION" --json isDraft --jq .isDraft); then
+            if [ "$state" = false ]; then
+              echo "版本 $VERSION 已发布，跳过"
+              exit 0
+            fi
+          else
+            gh release create "$VERSION" --draft --verify-tag --title "$VERSION" \
+              --notes-file "$RUNNER_TEMP/notes.md"
+          fi
+          gh release upload "$VERSION" "${files[@]}" --clobber
+          gh release download "$VERSION" --dir "$RUNNER_TEMP/assets" \
+            --pattern main.js --pattern manifest.json --pattern styles.css
+          for file in "${files[@]}"; do
+            cmp "$file" "$RUNNER_TEMP/assets/$file"
+          done
+          gh release edit "$VERSION" --draft=false --latest
+          gh release view "$VERSION" --json url --jq .url >> "$GITHUB_STEP_SUMMARY"

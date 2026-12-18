@@ -91,3 +91,19 @@ Common issues:
 - Network connectivity
 - Invalid Wiki.js URL format
 - GraphQL query errors
+
+## Publishing
+
+Push the intended changes to `main` first. Use Node.js 22.18+ and run
+`npm run release -- patch` on the synchronized local branch, or select
+[Release Obsidian Plugin](https://github.com/luashiping/note-to-wikijs/actions/workflows/release.yml)
+and **Run workflow** on `main`. Both accept `patch`, `minor`, `major` or a higher
+stable version such as `1.0.6`. Use the bare version without a v prefix.
+
+The script prepares an isolated worktree, updates the changelog from commit
+subjects and pushes the version commit and annotated tag atomically. Only
+committed changes are included. A local push starts the tag workflow. A manual
+run publishes in the same job, since tags pushed with the workflow token do
+not start another push workflow. Check Actions for the final result and
+re-run the original job to retry a transient failure. Run `git pull --ff-only`
+after a web release.
