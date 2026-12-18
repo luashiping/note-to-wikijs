@@ -140,7 +140,9 @@ export class UploadModal extends Modal {
 					const arrayBuffer = await this.app.vault.readBinary(file);
 					
 					// 上传图片到 Wiki.js，使用实际文件的完整文件名（包含扩展名）
-					await this.api.uploadAsset(file.name, arrayBuffer, targetFolderId);
+					const name = await this.api.uploadAsset(file.name, arrayBuffer, targetFolderId);
+					const folder = targetFolderId ? this.pathInput.trim() : '';
+					imageMap.set(image.path, this.processor.imageUrl(name, folder));
 					
 					// 上传成功，显示提示
 					new Notice(`✅ ${file.name} uploaded successfully`);
@@ -155,19 +157,7 @@ export class UploadModal extends Modal {
 			}
 		}
 		
-		// 返回空的映射，因为不需要替换路径
 		return imageMap;
-	}
-
-	private replaceImagePaths(content: string, imageMap: Map<string, string>): string {
-		let newContent = content;
-		for (const [oldPath, newPath] of imageMap) {
-			// 替换图片路径，处理可能的相对路径和绝对路径
-			const escapedOldPath = oldPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-			const regex = new RegExp(`!\\[([^\\]]*)\\]\\(${escapedOldPath}\\)`, 'g');
-			newContent = newContent.replace(regex, `![$1](${newPath})`);
-		}
-		return newContent;
 	}
 
 	private async performUpload() {
@@ -202,13 +192,13 @@ export class UploadModal extends Modal {
 		// 这样可以确保图片路径使用正确的 Wiki.js 路径
 		console.debug('Processing markdown with final path:', this.pathInput.trim());
 		const finalProcessed = this.processor.processMarkdown(this.content, this.file.name, this.pathInput.trim());
-		const processedContent = finalProcessed.content;
+		let processedContent = finalProcessed.content;
 
 		// 首先上传所有图片
 		if (this.images && this.images.length > 0) {
 			new Notice(`Uploading ${this.images.length} images...`);
-			await this.uploadImages(this.images);
-			// 不替换图片路径，保持原样
+			const uploaded = await this.uploadImages(this.images);
+			processedContent = this.processor.replaceImagePaths(processedContent, uploaded);
 		}
 		
 		let result;

@@ -1,4 +1,8 @@
-import { WikiJSSettings } from './types';
+import type { WikiJSSettings } from './types';
+
+const markdownImage = /!\[([^\]\n]*)\]\(([^)\n]+)\)/g;
+const externalImage = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
+const imageExtension = /\.(png|jpg|jpeg|gif|svg|webp|bmp|ico|tiff|tif|avif|heic|heif)$/i;
 
 export class MarkdownProcessor {
 	private settings: WikiJSSettings;
@@ -60,7 +64,7 @@ export class MarkdownProcessor {
 		// Convert [[Link]] to [Link](Link), but ignore image links
 		return content.replace(/\[\[([^\]|]+)(\|([^\]]+))?\]\]/g, (match, link, pipe, displayText) => {
 			// Skip if this is an image link (ends with image extension)
-			if (/\.(png|jpg|jpeg|gif|svg|webp|bmp|ico|tiff|tif|avif|heic|heif)$/i.test(link)) {
+			if (imageExtension.test(link)) {
 				return match;
 			}
 			const text = displayText || link;
@@ -69,43 +73,25 @@ export class MarkdownProcessor {
 		});
 	}
 
+	imageUrl(name: string, pagePath = ''): string {
+		const folder = pagePath.replace(/^\/+|\/+$/g, '').toLowerCase();
+		const fileName = name.trim().replace(/\s+/g, '_').toLowerCase();
+		return folder ? `/${folder}/${fileName}` : `/${fileName}`;
+	}
+
+	replaceImagePaths(content: string, uploaded: Map<string, string>): string {
+		return content.replace(markdownImage, (match, alt, path) => {
+			if (externalImage.test(path.trim()) || path.startsWith('/')) return match;
+			const url = uploaded.get(this.normalizeImagePath(path));
+			return url ? `![${alt}](${url})` : match;
+		});
+	}
+
 	private convertObsidianImages(content: string, pagePath?: string): string {
-		// Convert Obsidian image format ![[image.png]] to Wiki.js format ![image.png](/path/image.png)
 		return content.replace(/!\[\[([^\]|]+?)(\|([^\]]+))?\]\]/g, (match, imageName, pipe, displayText) => {
-			// 只处理图片文件（有图片扩展名的）
-			if (!/\.(png|jpg|jpeg|gif|svg|webp|bmp|ico|tiff|tif|avif|heic|heif)$/i.test(imageName)) {
-				return match;
-			}
-
-		// 提取纯文件名（去除路径）
-		let fileName = imageName.split('/').pop()?.trim() || imageName.trim();
-		
-		// Wiki.js 会对文件名进行以下转换，这里需要做同样的处理：
-		// 1. 将空格转换为下划线（连续空格合并为一个下划线）
-		fileName = fileName.replace(/\s+/g, '_');
-		// 2. 将大写字母转换为小写字母
-		fileName = fileName.toLowerCase();
-			
-			// 构建图片在 Wiki.js 中的路径
-		// 如果提供了页面路径，则将图片放在相同的完整路径下
-			let imageUrl = '';
-			if (pagePath) {
-			// 去除前导斜杠，并转为小写
-			// Wiki.js 对资源文件夹 slug 强制小写，路径需与实际存储保持一致
-			let cleanPath = (pagePath.startsWith('/') ? pagePath.substring(1) : pagePath).toLowerCase();
-				
-			// 保留完整路径，包括页面名称
-			// 例如：notes/coco/my-page -> /_assets/notes/coco/my-page/image.png
-				imageUrl = cleanPath ? `/${cleanPath}/${fileName}` : `/${fileName}`;
-			} else {
-				// 如果没有页面路径，放在根目录
-				imageUrl = `/${fileName}`;
-			}
-
-			// 使用显示文本（如果有）或完整文件名作为 alt text
-			const altText = displayText || fileName;
-			
-			return `![${altText}](${imageUrl})`;
+			if (!imageExtension.test(imageName)) return match;
+			const url = this.imageUrl(imageName.split('/').pop(), pagePath);
+			return `![${displayText || url.split('/').pop()}](${url})`;
 		});
 	}
 
@@ -128,7 +114,8 @@ export class MarkdownProcessor {
 
 	private convertInternalLinks(content: string): string {
 		// Convert relative links to absolute Wiki.js paths
-		return content.replace(/\[([^\]]+)\]\((?!https?:\/\/)([^)]+)\)/g, (match, text, url) => {
+		return content.replace(/\[([^\]]+)\]\((?!https?:\/\/)([^)]+)\)/g, (match, text, url, offset) => {
+			if (content[offset - 1] === '!') return match;
 			if (url.startsWith('/')) {
 				return match; // Already absolute
 			}
@@ -237,7 +224,7 @@ export class MarkdownProcessor {
 		// 匹配所有可能的图片格式
 		const patterns = [
 			// 标准 Markdown
-			/!\[([^\]]*)\]\(([^)]+)\)/g,
+			markdownImage,
 			// Obsidian 格式
 			/!\[\[([^\]|]+)(\.[^\]]*)\]\]/g,
 			// Obsidian 带标题格式
@@ -265,7 +252,7 @@ export class MarkdownProcessor {
 				}
 
 				// 跳过外部链接
-				if (path.startsWith('http://') || path.startsWith('https://') || path.startsWith('data:')) {
+				if (externalImage.test(path.trim())) {
 					continue;
 				}
 
